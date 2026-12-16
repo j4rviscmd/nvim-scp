@@ -33,7 +33,7 @@ end
 -- Lazy validation: setup() without a host is allowed, commands error on first use.
 local function require_host()
   if not config.config.host then
-    fidget.notify("nvim-scp: setup({ host = ... }) is required", vim.log.levels.ERROR)
+    fidget.notify("nvim-scp: set host in setup() or $NVIM_SCP_HOST", vim.log.levels.ERROR)
     return nil
   end
   return config.config.host
