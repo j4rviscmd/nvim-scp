@@ -14,7 +14,7 @@
 ## Testing & verification
 
 - No test framework. Verification is a manual smoke test against a real host
-  (the `host` from `setup()`)
+  (the `host` from `setup()` or `$NVIM_SCP_HOST`)
     - Checklist: README.md "Development"
 - The agent cannot verify transfers on its own; a human runs the smoke test
 

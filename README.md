@@ -41,6 +41,35 @@ Works with any host defined in your `~/.ssh/config`.
 `host` is validated lazily: you may load the plugin without it, but running any
 command without a host shows an error notification.
 
+### Environment variables
+
+Machine-specific values can live in the environment instead of your tracked
+config, so dotfiles stay identical on every machine:
+
+| Variable | Option it sets |
+|---|---|
+| `NVIM_SCP_HOST` | `host` |
+| `NVIM_SCP_REMOTE_BASE_PATH` | `remote_base_path` |
+
+A set, non-empty variable overrides the `setup()` value of its option
+(environment > `setup()` > defaults); an unset or empty variable leaves the
+`setup()` value or the default in place. The variables are read even when
+`setup()` is never called, so a shared config can omit `opts`:
+
+```lua
+-- lazy.nvim
+{
+  "j4rviscmd/nvim-scp",
+  version = "*", -- follow the latest tag (omit to track main)
+  dependencies = { "nvim-telescope/telescope.nvim", "j-hui/fidget.nvim" },
+}
+```
+
+```sh
+export NVIM_SCP_HOST=raspi                 # Host name in ~/.ssh/config
+export NVIM_SCP_REMOTE_BASE_PATH=/home/pi  # optional, default "~"
+```
+
 ## Commands
 
 | Command | What it does |
@@ -134,9 +163,10 @@ flowchart TD
 ## Development
 
 No test framework; verification is a manual smoke test against a real host
-(the `host` from `setup()`), on both Windows and macOS:
+(the `host` from `setup()` or `$NVIM_SCP_HOST`), on both Windows and macOS:
 
-1. `setup()` without `host` → commands error gracefully (ERROR notify)
+1. `setup()` without `host` and `NVIM_SCP_HOST` unset → commands error
+   gracefully (ERROR notify)
 2. `:ScpUpload` file → lands on remote; a fidget progress item appears while
    the transfer runs and finishes on success
 3. `:ScpUpload` dir (`./` confirm inside it) → dir lands on remote
@@ -160,6 +190,11 @@ No test framework; verification is a manual smoke test against a real host
     a file path opens its parent with the file preselected (next `<CR>`
     confirms); a missing path errors and reopens the previous dir; a file path
     in a dirs-only picker (upload/download destination) errors gracefully
+14. Environment variables: with `NVIM_SCP_HOST` set and no `host` in
+    `setup()`, every command works against that host; with
+    `NVIM_SCP_REMOTE_BASE_PATH` set, remote browsing starts there (fresh
+    session); with both unset, the `setup()` values behave as before; a set
+    variable wins over a different `setup()` value
 
 Lua formatting: [stylua](https://github.com/JohnnyMorganz/StyLua)
 (`stylua.toml`); formatting runs in CI, no need to run it by hand.
