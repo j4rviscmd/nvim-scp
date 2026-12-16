@@ -18,6 +18,25 @@
     - Checklist: README.md "Development"
 - The agent cannot verify transfers on its own; a human runs the smoke test
 
+## Releasing
+
+- Automated by release-please (`.github/workflows/release-please.yml`,
+  `release-please-config.json`, `.release-please-manifest.json`): merging
+  release-triggering commits to main opens a `chore(main): release X.Y.Z` PR
+  that adds the `CHANGELOG.md` entry and bumps the manifest; merging it
+  creates the `vX.Y.Z` tag and the GitHub Release
+- Only `feat:`, `fix:`, `perf:`, `revert:` and breaking changes (`!` or a
+  `BREAKING CHANGE:` footer) trigger a release. Changes with no user impact
+  (dev-only code, CI, tooling, docs) must use `docs:`, `chore:`, `ci:`,
+  `test:`, `style:`, `refactor:` or `build:` so no pointless version is cut
+- Pre-1.0, a breaking change bumps the minor version
+  (`bump-minor-pre-major`)
+- The release PR is opened with the default `GITHUB_TOKEN`, so CI never runs
+  on it and the required `stylua`/`selene` checks never report — merge it
+  with `gh pr merge --admin --merge`
+- Never tag, bump the manifest or write `CHANGELOG.md` entries by hand, and
+  do not use the global `release` skill in this repo
+
 ## Implementation constraints
 
 - `telescope.nvim` (pickers) and `fidget.nvim` (notifications + transfer
