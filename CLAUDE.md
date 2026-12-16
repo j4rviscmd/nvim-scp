@@ -23,6 +23,7 @@
 - `telescope.nvim` (pickers) and `fidget.nvim` (notifications + transfer
   progress) are the only dependencies — do not add new ones
 - Run external commands (`ssh`/`scp`) async via `vim.system`, args as a list
-  (avoids shell quoting issues)
+  (no local shell). Remote paths are still re-split by the remote shell, so
+  quote them with `quote_remote` in `transfer.lua`
 - Windows is first-class: gate local path conversion on `vim.fn.has("win32")`
 - Transfer flow: README.md "Flow"; future work: README.md "Roadmap"

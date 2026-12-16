@@ -18,7 +18,10 @@ Works with any host defined in your `~/.ssh/config`.
   transfer progress (works with its defaults; configure fidget yourself to
   change where/how it renders)
 - OpenSSH `ssh` + `scp` on your PATH (Windows OpenSSH works; local paths are
-  converted to `C:/...` forward-slash form automatically)
+  converted to `C:/...` forward-slash form automatically). Older clients that
+  still use the legacy SCP protocol (OpenSSH < 9) are handled too: remote paths
+  are shell-quoted only there, because only that protocol sends them through
+  the remote shell.
 
 ## Setup
 
@@ -91,6 +94,11 @@ vim.keymap.set("n", "<leader>sd", "<cmd>ScpDownload<cr>", { desc = "SCP download
 - Remote listings use `cd <path> && pwd && ls -1F`: the path resolves to its
   absolute form (`~` becomes `/home/...`), which is what `..` navigates on.
   Symlinks are treated as files (not descendable).
+- Remote paths may contain spaces and quotes. Every ssh remote command carries
+  the path shell-quoted (the remote shell re-splits ssh's argv), while scp's
+  remote argument is quoted only for the legacy SCP protocol — the SFTP mode of
+  OpenSSH 9+ takes the path verbatim, where quotes would become part of the name.
+  The protocol is probed lazily with `ssh -V` and cached for the session.
 - The last-used remote dir and local download dir are remembered for the
   session only (in-memory) and used as the starting point of every picker; if a
   remembered remote dir was deleted remotely, browsing falls back to
@@ -141,7 +149,12 @@ No test framework; verification is a manual smoke test against a real host
 10. `../` and `./` navigation in both browsers; on remote, `~` shows `../`
     (title switches to the absolute home path) and climbs one level at a time
     up to `/`
-11. Path with spaces transfers correctly
+11. Paths with spaces transfer correctly in all four roles: upload into a
+    remote dir with a space in its name, upload a file whose own name has a
+    space, download from a remote path with a space, download into a local dir
+    with a space; browsing descends into space-named remote dirs and a path
+    jump to one works. Repeat once with an OpenSSH < 9 client to cover the
+    legacy-quoting branch
 12. Windows: `C:\...` converts to `C:/...`, scp succeeds with Windows OpenSSH
 13. Path jump in both browsers: relative and absolute dir paths open directly;
     a file path opens its parent with the file preselected (next `<CR>`

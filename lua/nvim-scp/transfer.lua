@@ -1,5 +1,6 @@
 --- scp execution, path building, overwrite check, notifications.
---- All transfers run async via vim.system; args are lists so no shell quoting is needed.
+--- All transfers run async via vim.system; args are lists, so only remote paths
+--- need shell quoting (ssh joins them and the remote shell re-splits them).
 --- Transfers surface as fidget progress handles; failures and one-shot
 --- messages as fidget notifications.
 local config = require("nvim-scp.config")
@@ -39,6 +40,61 @@ function M.join_remote(dir, name)
     return "/" .. name
   end
   return dir .. "/" .. name
+end
+
+--- Quote one remote path so the remote shell sees it as a single word: ssh
+--- joins its argv with spaces and the remote shell re-splits them.
+--- A leading "~" (or "~user") and the "/" after it stay outside the quotes,
+--- because the remote shell only expands an unquoted "~" (`~/'x y'` expands,
+--- `~'/x y'` does not). A "~" that does not end at a "/" or the end of the
+--- path is literal, so the whole path is quoted. Exported: browser.lua uses it
+--- for every ssh remote command.
+function M.quote_remote(path)
+  local function quote(s)
+    return "'" .. s:gsub("'", "'\\''") .. "'"
+  end
+  local tilde, rest = path:match("^(~[%w._%-]*)(.*)$")
+  if tilde and (rest == "" or rest:sub(1, 1) == "/") then
+    if rest == "" or rest == "/" then
+      return path
+    end
+    return tilde .. "/" .. quote(rest:sub(2))
+  end
+  return quote(path)
+end
+
+--- Whether scp speaks the legacy SCP protocol, which runs the remote path
+--- through the remote shell (quoting required). OpenSSH >= 9 defaults to SFTP
+--- mode, which sends the path verbatim (quoting would become part of it).
+--- Probed once with `ssh -V` (same OpenSSH suite as scp); unparsable output or
+--- a missing binary keeps the modern default.
+local scp_legacy = nil
+local function with_scp_mode(cb)
+  if scp_legacy ~= nil then
+    cb(scp_legacy)
+    return
+  end
+  local spawn_ok = pcall(vim.system, { "ssh", "-V" }, { text = true }, function(res)
+    vim.schedule(function()
+      -- Note: ssh -V prints the version on stderr; stdout is read as a fallback
+      local out = (res.stderr or "") .. (res.stdout or "")
+      local major = tonumber(out:match("OpenSSH[^%d]*(%d+)"))
+      scp_legacy = major ~= nil and major < 9
+      cb(scp_legacy)
+    end)
+  end)
+  if not spawn_ok then
+    scp_legacy = false
+    cb(scp_legacy)
+  end
+end
+
+--- scp's remote argument: only the legacy protocol needs the path quoted.
+local function remote_spec(host, path, legacy)
+  if legacy then
+    return host .. ":" .. M.quote_remote(path)
+  end
+  return host .. ":" .. path
 end
 
 --- Run scp asynchronously. `desc` is shown in the transfer progress handle;
@@ -114,18 +170,22 @@ local function remote_exists(host, remote_path, then_run)
   -- Why: BatchMode=yes on every ssh/scp call — key-auth only by design, so a
   -- dead tunnel fails fast instead of hanging on a password prompt
   -- (README.md "Behavior notes")
-  vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-e", remote_path }, { text = true }, function(res)
-    vim.schedule(function()
-      if res.code == 0 then
-        then_run(true)
-      elseif res.code == 1 then
-        then_run(false)
-      else
-        -- 255 etc: ssh itself failed (tunnel down, unknown host). Don't treat as "missing".
-        fidget.notify("nvim-scp: ssh check failed\n" .. last_lines(res.stderr, 3), vim.log.levels.ERROR)
-      end
-    end)
-  end)
+  vim.system(
+    { "ssh", "-o", "BatchMode=yes", host, "test", "-e", M.quote_remote(remote_path) },
+    { text = true },
+    function(res)
+      vim.schedule(function()
+        if res.code == 0 then
+          then_run(true)
+        elseif res.code == 1 then
+          then_run(false)
+        else
+          -- 255 etc: ssh itself failed (tunnel down, unknown host). Don't treat as "missing".
+          fidget.notify("nvim-scp: ssh check failed\n" .. last_lines(res.stderr, 3), vim.log.levels.ERROR)
+        end
+      end)
+    end
+  )
 end
 
 --- Upload `local_path` (file or dir) into `remote_dir`.
@@ -137,32 +197,38 @@ function M.push(local_path, remote_dir, on_done)
   local desc = "uploading " .. name .. " -> " .. host .. ":" .. remote_dir
 
   local function start()
-    -- Note: -r is passed even for single files — harmless for a plain file, so
-    -- one code path serves both file and dir transfers
-    local args = {
-      "scp",
-      "-o",
-      "BatchMode=yes",
-      "-r",
-      to_scp_local(local_path),
-      host .. ":" .. remote_dir,
-    }
-    -- Why: SFTP-mode scp (OpenSSH >= 9 default) reports a permission failure
-    -- on the remote dir as the misleading "stat remote: No such file or
-    -- directory"; `test -w` after failure recovers the real cause
-    local function diagnose(report)
-      vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-w", remote_dir }, { text = true }, function(res)
-        vim.schedule(function()
-          if res.code == 1 then
-            report("no write access to " .. host .. ":" .. remote_dir)
-          else
-            -- 0 = writable (failure is something else), 255 = ssh itself broken
-            report()
+    with_scp_mode(function(legacy)
+      -- Note: -r is passed even for single files — harmless for a plain file, so
+      -- one code path serves both file and dir transfers
+      local args = {
+        "scp",
+        "-o",
+        "BatchMode=yes",
+        "-r",
+        to_scp_local(local_path),
+        remote_spec(host, remote_dir, legacy),
+      }
+      -- Why: SFTP-mode scp (OpenSSH >= 9 default) reports a permission failure
+      -- on the remote dir as the misleading "stat remote: No such file or
+      -- directory"; `test -w` after failure recovers the real cause
+      local function diagnose(report)
+        vim.system(
+          { "ssh", "-o", "BatchMode=yes", host, "test", "-w", M.quote_remote(remote_dir) },
+          { text = true },
+          function(res)
+            vim.schedule(function()
+              if res.code == 1 then
+                report("no write access to " .. host .. ":" .. remote_dir)
+              else
+                -- 0 = writable (failure is something else), 255 = ssh itself broken
+                report()
+              end
+            end)
           end
-        end)
-      end)
-    end
-    run_scp(args, desc, on_done, diagnose)
+        )
+      end
+      run_scp(args, desc, on_done, diagnose)
+    end)
   end
 
   local target = M.join_remote(remote_dir, name)
@@ -183,23 +249,25 @@ function M.pull(remote_path, local_dir, on_done)
   local desc = "downloading " .. host .. ":" .. remote_path .. " -> " .. local_dir
 
   local function start()
-    local args = {
-      "scp",
-      "-o",
-      "BatchMode=yes",
-      "-r",
-      host .. ":" .. remote_path,
-      to_scp_local(local_dir),
-    }
-    -- Local twin of push()'s diagnose: libuv access check, synchronous
-    local function diagnose(report)
-      if vim.uv.fs_access(to_scp_local(local_dir), "W") == false then
-        report("no write access to local " .. local_dir)
-      else
-        report()
+    with_scp_mode(function(legacy)
+      local args = {
+        "scp",
+        "-o",
+        "BatchMode=yes",
+        "-r",
+        remote_spec(host, remote_path, legacy),
+        to_scp_local(local_dir),
+      }
+      -- Local twin of push()'s diagnose: libuv access check, synchronous
+      local function diagnose(report)
+        if vim.uv.fs_access(to_scp_local(local_dir), "W") == false then
+          report("no write access to local " .. local_dir)
+        else
+          report()
+        end
       end
-    end
-    run_scp(args, desc, on_done, diagnose)
+      run_scp(args, desc, on_done, diagnose)
+    end)
   end
 
   local target = to_scp_local(local_dir):gsub("/+$", "") .. "/" .. name

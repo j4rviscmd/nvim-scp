@@ -174,7 +174,8 @@ end
 --- after an ssh failure (already notified). test -d first — dirs, the common
 --- jump target, pay one round trip; only non-dirs pay the second test -e.
 local function check_remote(host, path, cb)
-  vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-d", path }, { text = true }, function(res)
+  local quoted = transfer.quote_remote(path)
+  vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-d", quoted }, { text = true }, function(res)
     vim.schedule(function()
       if res.code == 0 then
         cb("dir")
@@ -186,7 +187,7 @@ local function check_remote(host, path, cb)
         cb(nil)
         return
       end
-      vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-e", path }, { text = true }, function(res2)
+      vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-e", quoted }, { text = true }, function(res2)
         vim.schedule(function()
           if res2.code == 0 then
             cb("file")
@@ -211,13 +212,12 @@ local function list_remote(host, path, cb)
   -- Why: BatchMode=yes on every ssh/scp call — key-auth only by design, so a
   -- dead tunnel fails fast instead of hanging on a password prompt
   -- (README.md "Behavior notes")
-  -- TODO: paths containing spaces break here (ssh joins argv with spaces and
-  -- the remote shell re-splits them); quote the path when fixing this
   -- Why: shell operators ("&&") as separate argv items is intentional — ssh
   -- joins everything after the host with spaces and the remote shell interprets
   -- the result, so a compound remote command needs no local shell
-  -- (README.md "Behavior notes")
-  local cmd = { "ssh", "-o", "BatchMode=yes", host, "cd", path, "&&", "pwd", "&&", "ls", "-1F" }
+  -- (README.md "Behavior notes"). The path itself arrives quoted for the same
+  -- reason: an unquoted path with spaces would reach the shell as several words.
+  local cmd = { "ssh", "-o", "BatchMode=yes", host, "cd", transfer.quote_remote(path), "&&", "pwd", "&&", "ls", "-1F" }
   vim.system(cmd, { text = true }, function(res)
     vim.schedule(function()
       if res.code ~= 0 then
@@ -433,16 +433,20 @@ function M.browse_remote(opts)
     open(base)
     return
   end
-  vim.system({ "ssh", "-o", "BatchMode=yes", host, "test", "-d", start }, { text = true }, function(res)
-    vim.schedule(function()
-      if res.code == 0 then
-        open(start)
-      else
-        fidget.notify("nvim-scp: " .. start .. " not found, starting at " .. base, vim.log.levels.WARN)
-        open(base)
-      end
-    end)
-  end)
+  vim.system(
+    { "ssh", "-o", "BatchMode=yes", host, "test", "-d", transfer.quote_remote(start) },
+    { text = true },
+    function(res)
+      vim.schedule(function()
+        if res.code == 0 then
+          open(start)
+        else
+          fidget.notify("nvim-scp: " .. start .. " not found, starting at " .. base, vim.log.levels.WARN)
+          open(base)
+        end
+      end)
+    end
+  )
 end
 
 --- Browse local paths starting at `opts.start` (default: cwd).
