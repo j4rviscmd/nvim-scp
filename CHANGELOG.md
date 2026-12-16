@@ -12,7 +12,6 @@ pre-1.0, breaking changes bump the minor version.
 
 ### Features
 
-* allow setting config values via environment variables ([2c0dc07](https://github.com/j4rviscmd/nvim-scp/commit/2c0dc07d5bd167506cd875ee572c644e1098b16d))
 * allow setting config values via environment variables ([4f3de49](https://github.com/j4rviscmd/nvim-scp/commit/4f3de49d64f86938361fbec1ac15287265224a69))
 
 ## [v0.3.1] - 2026-12-16
