@@ -7,6 +7,13 @@ from Conventional Commits. Sections up to v0.3.1 were written by hand in the
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 pre-1.0, breaking changes bump the minor version.
 
+## [0.4.0](https://github.com/j4rviscmd/nvim-scp/compare/v0.3.1...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* allow setting config values via environment variables ([4f3de49](https://github.com/j4rviscmd/nvim-scp/commit/4f3de49d64f86938361fbec1ac15287265224a69))
+
 ## [v0.3.1] - 2026-12-16
 
 ### Fixed
