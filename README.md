@@ -6,14 +6,16 @@
 
 Upload and download files and directories between Neovim and a remote host over
 plain `scp` — no rsync, no third-party servers, no daemons. Key authentication
-only. Telescope-driven, fully async (`vim.system`).
+only. Fzf-lua-driven, fully async (`vim.system`).
 
 Works with any host defined in your `~/.ssh/config`.
 
 ## Requirements
 
 - Neovim 0.10+
-- [telescope.nvim](https://github.com/nvim-telescope/telescope.nvim)
+- [fzf-lua](https://github.com/ibhagwan/fzf-lua) — path browsing; needs the
+  [fzf](https://github.com/junegunn/fzf) binary on `PATH` (0.61.0+;
+  paste-to-jump relies on fzf's bracketed paste handling)
 - [fidget.nvim](https://github.com/j-hui/fidget.nvim) — notifications and
   transfer progress (works with its defaults; configure fidget yourself to
   change where/how it renders)
@@ -30,7 +32,7 @@ Works with any host defined in your `~/.ssh/config`.
 {
   "j4rviscmd/nvim-scp",
   version = "*", -- follow the latest tag (omit to track main)
-  dependencies = { "nvim-telescope/telescope.nvim", "j-hui/fidget.nvim" },
+  dependencies = { "ibhagwan/fzf-lua", "j-hui/fidget.nvim" },
   opts = {
     host = "remote-server",    -- REQUIRED: Host name in ~/.ssh/config
     remote_base_path = "~",    -- where remote browsing starts (default "~")
@@ -61,7 +63,7 @@ A set, non-empty variable overrides the `setup()` value of its option
 {
   "j4rviscmd/nvim-scp",
   version = "*", -- follow the latest tag (omit to track main)
-  dependencies = { "nvim-telescope/telescope.nvim", "j-hui/fidget.nvim" },
+  dependencies = { "ibhagwan/fzf-lua", "j-hui/fidget.nvim" },
 }
 ```
 
@@ -80,7 +82,7 @@ export NVIM_SCP_REMOTE_BASE_PATH=/home/pi  # optional, default "~"
 
 ### Browsing
 
-Both browsers share the same Telescope UI:
+Both browsers share the same fzf-lua UI:
 
 - `<CR>` on a directory descends into it
 - `./` confirms the current directory as the target (upload the whole dir,
@@ -137,7 +139,7 @@ vim.keymap.set("n", "<leader>sd", "<cmd>ScpDownload<cr>", { desc = "SCP download
 ## Flow
 
 How a transfer flows end to end. All remote/transfer steps are async
-(`vim.system`); both browsers share one Telescope picker builder — local via
+(`vim.system`); both browsers share one fzf-lua picker builder — local via
 `vim.fs`, remote via `ssh 'cd <path> && pwd && ls -1F'` (absolute-path
 resolution for parent navigation).
 
@@ -211,7 +213,7 @@ Lua formatting: [stylua](https://github.com/JohnnyMorganz/StyLua)
   the `vX.Y.Z` tag and the GitHub Release
 - [ ] Minimal tests — headless path helper checks
 - [ ] mkdir from picker — create a new directory inside the destination picker
-- [ ] Multi-select batch transfer — telescope tab-selection of several files
+- [ ] Multi-select batch transfer — fzf-lua tab-selection of several files
 - [ ] `scp -C` compression — opt-in via config (`compress = true`)
 - [ ] Transfer progress display
 - [ ] Persist last-used dirs across sessions
