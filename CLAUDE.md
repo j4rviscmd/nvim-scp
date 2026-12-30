@@ -32,8 +32,11 @@
 - Pre-1.0, a breaking change bumps the minor version
   (`bump-minor-pre-major`)
 - The release PR is opened with the default `GITHUB_TOKEN`, so CI never runs
-  on it and the required `stylua`/`selene` checks never report — merge it
-  with `gh pr merge --admin --merge`
+  on it and the required `stylua`/`selene` checks never report, and the
+  `require-ci-on-main` ruleset has no bypass — report the checks by running
+  the workflow on its branch, then merge normally:
+  `gh workflow run ci.yml --ref release-please--branches--main`, wait for it,
+  then `gh pr merge <n> --merge`
 - Never tag, bump the manifest or write `CHANGELOG.md` entries by hand, and
   do not use the global `release` skill in this repo
 
