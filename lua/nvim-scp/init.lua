@@ -1,5 +1,5 @@
 --- nvim-scp: upload/download files and dirs between Neovim and a remote host
---- over plain scp (key auth). Telescope-driven, fully async.
+--- over plain scp (key auth). Fzf-lua-driven, fully async.
 ---
 --- Commands:
 ---   :ScpUpload         pick a local file/dir, pick a remote dir, push

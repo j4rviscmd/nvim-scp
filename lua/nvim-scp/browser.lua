@@ -1,11 +1,11 @@
---- Telescope pickers for browsing remote (ssh cd/pwd/ls) and local (vim.fs) paths.
+--- Fzf-lua pickers for browsing remote (ssh cd/pwd/ls) and local (vim.fs) paths.
 --- One shared picker builder; the lister and path helpers are injected per mode.
 --- Selection model: `<CR>` on a dir descends, on "./" confirms the current dir,
 --- on a file picks it (only when files are listed). `<Esc>` cancels.
 --- Path jump: a pasted path (multi-char chunk landing at once) jumps
 --- immediately; a hand-typed path jumps on `<CR>`. Targets are absolute,
 --- "~"-anchored, or relative to the current dir, and path intent always wins
---- over entry selection (the n-gram sorter can still match rows for such a
+--- over entry selection (fzf's fuzzy matcher can still match rows for such a
 --- prompt). A file target opens its parent with the file preselected; the
 --- user's next `<CR>` confirms it. Jump moves, it never picks.
 local config = require("nvim-scp.config")
@@ -14,21 +14,23 @@ local fidget = require("fidget")
 
 local M = {}
 
-local function telescope_modules()
+local function fzf_lua_modules()
   local ok, mods = pcall(function()
     return {
-      pickers = require("telescope.pickers"),
-      finders = require("telescope.finders"),
-      sorters = require("telescope.sorters"),
-      actions = require("telescope.actions"),
-      action_state = require("telescope.actions.state"),
+      fzf = require("fzf-lua"),
+      utils = require("fzf-lua.utils"),
     }
   end)
   if not ok then
-    fidget.notify("nvim-scp: telescope.nvim is required", vim.log.levels.ERROR)
+    fidget.notify("nvim-scp: fzf-lua is required", vim.log.levels.ERROR)
     return nil
   end
   return mods
+end
+
+local function entry_from_line(line)
+  local is_dir = line:sub(-1) == "/"
+  return { name = is_dir and line:sub(1, -2) or line, is_dir = is_dir }
 end
 
 ---@param title string
@@ -36,12 +38,12 @@ end
 ---@param on_select fun(entry: table)
 ---@param on_jump fun(input: string) path-jump handler (pasted path, or typed path + `<CR>`)
 ---@param preselect string|nil entry name to highlight initially
-local function open_picker(mods, title, entries, on_select, on_jump, preselect)
+local function open_picker(title, entries, on_select, on_jump, preselect)
   -- Why a separator char: entry names never contain one, so a separator in
   -- the prompt is never a name filter the user could complete with `<CR>`.
-  -- Path intent wins over entry selection unconditionally: the n-gram sorter
-  -- (get_generic_fuzzy_sorter) still surfaces rows for such prompts — a full
-  -- path's filename tail overlaps the entry's n-grams — and letting that
+  -- Path intent wins over entry selection unconditionally: fzf's fuzzy
+  -- matcher still surfaces rows for such prompts — a full path's filename
+  -- tail overlaps the entry's characters — and letting that
   -- selection fire would pick a file instead of jumping
   -- (README.md "Browsing")
   local function is_path_input(line)
@@ -60,78 +62,66 @@ local function open_picker(mods, title, entries, on_select, on_jump, preselect)
   -- which stay under typical word length) land in small chunks. 8 chars in
   -- one change = pasted path -> jump immediately, no `<CR>` needed
   local PASTE_MIN = 8
-  local prompt_buf
-  mods.pickers
-    .new({}, {
-      prompt_title = title,
-      finder = mods.finders.new_table({
-        results = entries,
-        entry_maker = function(e)
-          return {
-            value = e,
-            display = e.name .. (e.is_dir and "/" or ""),
-            ordinal = e.name,
-          }
-        end,
-      }),
-      sorter = mods.sorters.get_generic_fuzzy_sorter(),
-      attach_mappings = function(prompt_bufnr, _)
-        prompt_buf = prompt_bufnr
-        local last_len = 0
-        vim.api.nvim_create_autocmd("TextChangedI", {
-          buffer = prompt_bufnr,
-          callback = function()
-            local line = mods.action_state.get_current_line()
-            local delta = #line - last_len
-            last_len = #line
-            if delta >= PASTE_MIN and is_path_input(line) then
-              -- Mirror the `<CR>` path: close this picker first, then defer
-              -- the reopen one tick (same close-path caveat as select_default)
-              mods.actions.close(prompt_bufnr)
-              vim.schedule(function()
-                on_jump(line)
-              end)
-            end
-          end,
-        })
-        mods.actions.select_default:replace(function()
-          local entry = mods.action_state.get_selected_entry()
-          local line = mods.action_state.get_current_line()
-          mods.actions.close(prompt_bufnr)
-          -- Reopening a picker inside the close path misbehaves; defer one tick.
-          vim.schedule(function()
-            if is_path_input(line) then
-              on_jump(line)
-            elseif entry then
-              on_select(entry.value)
-            end
-          end)
-        end)
-        return true
-      end,
-    })
-    :find()
-  -- Highlight `preselect` by scanning the rendered results buffer. Why not
-  -- default_selection_index: it maps a results index through get_row(), which
-  -- with the default descending strategy and the (much larger) scroll limit
-  -- computes out-of-window rows and the highlight silently lands nowhere
-  if preselect and prompt_buf then
-    vim.defer_fn(function()
-      local ok, picker = pcall(mods.action_state.get_current_picker, prompt_buf)
-      if not ok or not picker then
-        return
-      end
-      local lines = vim.api.nvim_buf_get_lines(picker.results_bufnr, 0, -1, false)
-      for row, l in ipairs(lines) do
-        -- Exact match after stripping the caret/entry prefix: a substring
-        -- match would highlight "ab.txt" when preselecting "b.txt"
-        if (l:gsub("^[%s>]+", "")) == preselect then
-          picker:set_selection(row - 1)
-          break
-        end
-      end
-    end, 100)
+  local mods = fzf_lua_modules()
+  if not mods then
+    return
   end
+  -- Display line per entry: directories get a trailing "/", so a "/"
+  -- in the prompt can only ever match directory rows
+  local lines, preselect_idx = {}, nil
+  for i, e in ipairs(entries) do
+    lines[i] = e.name .. (e.is_dir and "/" or "")
+    if preselect and lines[i] == preselect then
+      preselect_idx = i
+    end
+  end
+  local last_len = 0
+  mods.fzf.fzf_exec(lines, {
+    prompt = title .. " > ",
+    previewer = false,
+    -- "./" and "../" score alike: shortest-first keeps "./" on top for the
+    -- type-"./"-then-`<CR>` confirm even if the user's global tiebreak differs
+    fzf_opts = { ["--tiebreak"] = "length" },
+    keymap = {
+      fzf = {
+        -- fzf's pos() is 1-based; the list is only complete on "load"
+        load = preselect_idx and ("pos(%d)"):format(preselect_idx),
+      },
+    },
+    actions = {
+      -- exec_silent keeps the picker open and fzf-lua records the query before
+      -- calling fn (a plain Lua bind only receives the highlighted line)
+      change = {
+        exec_silent = true,
+        fn = function(_, opts)
+          local line = mods.utils.resume_get("query", opts) or ""
+          local delta = #line - last_len
+          last_len = #line
+          if delta >= PASTE_MIN and is_path_input(line) then
+            -- Why: mirror the `<CR>` path — dismiss this picker before on_jump
+            -- reopens another; the reopen is deferred past the close (same
+            -- close-path caveat as the `default` action, commit 8f994a7)
+            mods.fzf.hide()
+            vim.schedule(function()
+              on_jump(line)
+            end)
+          end
+        end,
+      },
+      default = function(selected, opts)
+        local line = mods.utils.resume_get("query", opts) or ""
+        local entry = selected[1] and entry_from_line(selected[1])
+        -- Reopening a picker inside the close path misbehaves; defer one tick.
+        vim.schedule(function()
+          if is_path_input(line) then
+            on_jump(line)
+          elseif entry then
+            on_select(entry)
+          end
+        end)
+      end,
+    },
+  })
 end
 
 --- Normalize a remote path: strip trailing "/" ("~/" -> "~"), keep "/" as-is.
@@ -334,7 +324,7 @@ end
 ---   resolve       fun(input, cur) -> path (typed-path resolution for jumps)
 ---   check         fun(path, cb("dir"|"file"|"missing"|nil))
 ---   on_pick       fun(path, is_dir) — a file, or a confirmed dir ("./")
-local function browse(mods, opts)
+local function browse(opts)
   -- open_at and jump call each other; forward-declare to bind the upvalue
   local jump
   local function open_at(path, preselect)
@@ -353,7 +343,7 @@ local function browse(mods, opts)
           table.insert(entries, { name = f })
         end
       end
-      open_picker(mods, opts.title .. ": " .. cur, entries, function(e)
+      open_picker(opts.title .. ": " .. cur, entries, function(e)
         if e.name == ".." then
           open_at(parent)
         elseif e.name == "." then
@@ -403,15 +393,11 @@ end
 --- When `opts.start` is given (a remembered dir) it is validated first with
 --- `ssh test -d`; if it no longer exists we WARN and fall back to remote_base_path.
 function M.browse_remote(opts)
-  local mods = telescope_modules()
-  if not mods then
-    return
-  end
   local host = config.config.host
   local base = norm_remote(config.config.remote_base_path)
 
   local function open(start)
-    browse(mods, {
+    browse({
       start = start,
       include_files = opts.include_files,
       title = opts.title or "Remote",
@@ -451,11 +437,7 @@ end
 
 --- Browse local paths starting at `opts.start` (default: cwd).
 function M.browse_local(opts)
-  local mods = telescope_modules()
-  if not mods then
-    return
-  end
-  browse(mods, {
+  browse({
     start = opts.start or vim.fn.getcwd(),
     include_files = opts.include_files,
     title = opts.title or "Local",
