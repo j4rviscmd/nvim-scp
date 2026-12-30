@@ -68,7 +68,7 @@ local function open_picker(title, entries, on_select, on_jump, preselect)
   end
   -- Display line per entry: directories get a trailing "/", so a "/"
   -- in the prompt can only ever match directory rows
-  local lines, preselect_idx = {}
+  local lines, preselect_idx = {}, nil
   for i, e in ipairs(entries) do
     lines[i] = e.name .. (e.is_dir and "/" or "")
     if preselect and lines[i] == preselect then
