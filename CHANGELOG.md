@@ -7,6 +7,22 @@ from Conventional Commits. Sections up to v0.3.1 were written by hand in the
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
 pre-1.0, breaking changes bump the minor version.
 
+## [0.5.0](https://github.com/j4rviscmd/nvim-scp/compare/v0.4.0...v0.5.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* telescope.nvim is no longer a dependency. fzf-lua (with the fzf binary on PATH, 0.61.0+) is required instead.
+
+### Features
+
+* port path browser picker from telescope.nvim to fzf-lua ([18177cf](https://github.com/j4rviscmd/nvim-scp/commit/18177cfb448ed152aeaa1b2af80e4df0401f6eb6))
+
+
+### Bug Fixes
+
+* silence selene unbalanced_assignments warning ([fffadcc](https://github.com/j4rviscmd/nvim-scp/commit/fffadcc55f50f3e3ce41185cef8f722f64ef89be))
+
 ## [0.4.0](https://github.com/j4rviscmd/nvim-scp/compare/v0.3.1...v0.4.0) (2026-12-16)
 
 
